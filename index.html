@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Cell Explorer - Interactive Environment</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060915;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    #app {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      width: 360px;
+      max-width: calc(100vw - 32px);
+      color: #eef6ff;
+      background: rgba(7, 14, 28, 0.74);
+      border: 1px solid rgba(144, 219, 255, 0.25);
+      border-radius: 14px;
+      padding: 14px 16px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.28);
+    }
+    #ui h2 {
+      margin: 0 0 8px 0;
+      font-size: 19px;
+      color: #b8e8ff;
+    }
+    #ui p {
+      margin: 6px 0;
+      line-height: 1.42;
+      font-size: 13px;
+    }
+    #ui .small {
+      color: #c9deef;
+      font-size: 12px;
+    }
+    #controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    #startBtn {
+      border: 0;
+      background: linear-gradient(135deg, #6ae3ff, #8b86ff);
+      color: #08111f;
+      font-weight: bold;
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    #imageUpload {
+      width: 100%;
+      margin-top: 8px;
+      color: #eef6ff;
+    }
+    #infoBox {
+      position: fixed;
+      right: 16px;
+      top: 16px;
+      z-index: 20;
+      width: 340px;
+      max-width: calc(100vw - 32px);
+      color: #eff8ff;
+      background: rgba(10, 17, 35, 0.8);
+      border: 1px solid rgba(148, 220, 255, 0.28);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: none;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.28);
+    }
+    #infoTitle {
+      margin: 0 0 8px 0;
+      color: #b8e8ff;
+      font-size: 18px;
+    }
+    #infoText {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #e6f3ff;
+    }
+    #closeInfo {
+      position: absolute;
+      right: 12px;
+      top: 10px;
+      border: 0;
+      background: transparent;
+      color: #d6ebf7;
+      font-size: 20px;
+      cursor: pointer;
+    }
+    #crosshair {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      margin-left: -7px;
+      margin-top: -7px;
+      pointer-events: none;
+      z-index: 15;
+      border: 2px solid rgba(255,255,255,0.7);
+      border-radius: 50%;
+      box-sizing: border-box;
+    }
+    #legend {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(200,230,255,0.2);
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="ui">
+    <h2>3D Interactive Cell Explorer</h2>
+    <p>สำรวจโครงสร้างของเซลล์ในบรรยากาศแบบ “วิทยาศาสตร์น่าสนใจน่าค้นหา” เดินเข้าไปดู organelle ต่าง ๆ ได้ และคลิกเพื่อดูหน้าที่แบบสั้น ๆ</p>
+    <p><b>การควบคุม:</b> กด Start ก่อน แล้วใช้ W/S = เดินเข้า-ถอยออก, A/D = ซ้าย-ขวา, Q/E = ลง-ขึ้น, Mouse wheel = ซูมเข้าออก, เมาส์ = มองรอบทิศ, คลิกวัตถุ = ดูข้อมูล</p>
+    <input id="imageUpload" type="file" accept="image/*" />
+    <div id="controls">
+      <button id="startBtn">Start Walking</button>
+    </div>
+    <div id="legend" class="small">
+      มีแผง PANEL ภายในเซลล์สำหรับอัปโหลดรูปภาพ และภาพจะไปแสดงในฉาก 3D ทันที<br>ถ้าเปิดใน Browser แล้วเมาส์ไม่ล็อก ให้คลิก Start อีกครั้งหรือคลิกพื้นที่ฉาก 3D ก่อนกดปุ่มเดิน
+    </div>
+  </div>
+
+  <div id="infoBox">
+    <button id="closeInfo">×</button>
+    <h3 id="infoTitle">Organelle</h3>
+    <p id="infoText"></p>
+  </div>
+
+  <div id="crosshair"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x14203f, 0.018);
+
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+  camera.position.set(0, 0.5, 24);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  document.getElementById('app').appendChild(renderer.domElement);
+
+  const clock = new THREE.Clock();
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2(0, 0);
+
+  const clickable = [];
+  const animatedGroups = [];
+  const labelSprites = [];
+
+  const infoBox = document.getElementById('infoBox');
+  const infoTitle = document.getElementById('infoTitle');
+  const infoText = document.getElementById('infoText');
+  document.getElementById('closeInfo').addEventListener('click', () => infoBox.style.display = 'none');
+
+  function showInfo(title, text) {
+    infoTitle.textContent = title;
+    infoText.textContent = text;
+    infoBox.style.display = 'block';
+  }
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function roundRect(ctx, x, y, width, height, radius, fill, stroke) {
+    if (typeof radius === 'number') radius = { tl: radius, tr: radius, br: radius, bl: radius };
+    ctx.beginPath();
+    ctx.moveTo(x + radius.tl, y);
+    ctx.lineTo(x + width - radius.tr, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius.tr);
+    ctx.lineTo(x + width, y + height - radius.br);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - radius.br, y + height);
+    ctx.lineTo(x + radius.bl, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - radius.bl);
+    ctx.lineTo(x, y + radius.tl);
+    ctx.quadraticCurveTo(x, y, x + radius.tl, y);
+    ctx.closePath();
+    if (fill) ctx.fill();
+    if (stroke) ctx.stroke();
+  }
+
+  function makeLabelSprite(text, color) {
+    const c = makeCanvas(512, 128);
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = 'rgba(6, 18, 35, 0.82)';
+    roundRect(ctx, 8, 18, c.width - 16, c.height - 36, 24, true, false);
+    ctx.strokeStyle = color || '#9fe8ff';
+    ctx.lineWidth = 5;
+    roundRect(ctx, 8, 18, c.width - 16, c.height - 36, 24, false, true);
+    ctx.fillStyle = '#eaf8ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px Arial';
+    ctx.fillText(text, c.width / 2, c.height / 2 + 2);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(5.2, 1.3, 1);
+    labelSprites.push(sprite);
+    return sprite;
+  }
+
+  function makeEnvironmentTexture() {
+    const c = makeCanvas(1024, 512);
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(512, 256, 20, 512, 256, 450);
+    g.addColorStop(0.0, '#274f8a');
+    g.addColorStop(0.28, '#1e3564');
+    g.addColorStop(0.58, '#102346');
+    g.addColorStop(0.86, '#09152b');
+    g.addColorStop(1.0, '#050915');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < 180; i++) {
+      const x = Math.random() * c.width;
+      const y = Math.random() * c.height;
+      const r = 1 + Math.random() * 3;
+      ctx.fillStyle = 'rgba(170,240,255,' + (0.1 + Math.random() * 0.18) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeMembraneTexture(baseA, baseB, accent) {
+    const c = makeCanvas(512, 512);
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(256, 256, 30, 256, 256, 240);
+    g.addColorStop(0, baseA);
+    g.addColorStop(1, baseB);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 1500; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const r = Math.random() * 2.6;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.05 + Math.random() * 0.08;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeMitoTexture() {
+    const c = makeCanvas(512, 256);
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, c.width, c.height);
+    g.addColorStop(0, '#ffba61');
+    g.addColorStop(1, '#ff7d4d');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = 'rgba(136,35,10,0.55)';
+    ctx.lineWidth = 7;
+    for (let i = 0; i < 7; i++) {
+      ctx.beginPath();
+      const y = 30 + i * 30;
+      for (let x = 0; x < c.width; x += 14) {
+        const yy = y + Math.sin(x * 0.035 + i) * 12;
+        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeGolgiTexture() {
+    const c = makeCanvas(512, 256);
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, c.width, c.height);
+    g.addColorStop(0, '#ffd7a8');
+    g.addColorStop(1, '#ffb6c8');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      const y = 32 + i * 34;
+      for (let x = 0; x < c.width; x += 8) {
+        const yy = y + Math.sin(x * 0.03 + i) * (6 + i * 0.3);
+        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makeRoughDotsTexture(colorA, colorB) {
+    const c = makeCanvas(256, 256);
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 256, 256);
+    g.addColorStop(0, colorA);
+    g.addColorStop(1, colorB);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.03 + Math.random() * 0.08) + ')';
+      ctx.beginPath();
+      ctx.arc(Math.random() * 256, Math.random() * 256, Math.random() * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function makePanelDefaultTexture() {
+    const c = makeCanvas(1024, 640);
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, c.width, c.height);
+    g.addColorStop(0, '#0f2f56');
+    g.addColorStop(1, '#214d7f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = '#95dcff';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+    ctx.fillStyle = '#eaf8ff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 54px Arial';
+    ctx.fillText('UPLOAD IMAGE PANEL', c.width / 2, 255);
+    ctx.font = '28px Arial';
+    ctx.fillText('เลือกรูปจากช่องด้านซ้ายบน', c.width / 2, 330);
+    ctx.fillText('ภาพจะถูกแสดงบนแผงนี้ในฉาก 3D', c.width / 2, 375);
+    for (let i = 0; i < 30; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.06 + Math.random() * 0.15) + ')';
+      ctx.beginPath();
+      ctx.arc(Math.random() * c.width, Math.random() * c.height, 2 + Math.random() * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  const envTexture = makeEnvironmentTexture();
+  const cellMembraneTexture = makeMembraneTexture('#74d2ff', '#3367bf', 'rgba(255,255,255,1)');
+  const nucleusTexture = makeMembraneTexture('#d7a6ff', '#7447d9', 'rgba(255,255,255,1)');
+  const mitoTexture = makeMitoTexture();
+  const golgiTexture = makeGolgiTexture();
+  const roughBlueTex = makeRoughDotsTexture('#73d9ff', '#3677c9');
+  const roughPinkTex = makeRoughDotsTexture('#ff84a7', '#cb4581');
+  const roughGreenTex = makeRoughDotsTexture('#71f0b4', '#23a96b');
+  let panelTexture = makePanelDefaultTexture();
+
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(240, 48, 32),
+    new THREE.MeshBasicMaterial({ map: envTexture, side: THREE.BackSide })
+  );
+  scene.add(sky);
+
+  const cellMembrane = new THREE.Mesh(
+    new THREE.SphereGeometry(38, 48, 48),
+    new THREE.MeshPhysicalMaterial({
+      map: cellMembraneTexture,
+      color: 0x7ed7ff,
+      transparent: true,
+      opacity: 0.18,
+      transmission: 0.1,
+      roughness: 0.25,
+      metalness: 0.0,
+      side: THREE.DoubleSide
+    })
+  );
+  scene.add(cellMembrane);
+
+  const cytoplasm = new THREE.Mesh(
+    new THREE.SphereGeometry(37.2, 40, 32),
+    new THREE.MeshBasicMaterial({ color: 0x10264e, transparent: true, opacity: 0.22, side: THREE.BackSide })
+  );
+  scene.add(cytoplasm);
+
+  const navPlane = new THREE.Mesh(
+    new THREE.CircleGeometry(32, 64),
+    new THREE.MeshBasicMaterial({ color: 0x1b2e57, transparent: true, opacity: 0.08 })
+  );
+  navPlane.rotation.x = -Math.PI / 2;
+  navPlane.position.y = -10;
+  scene.add(navPlane);
+
+  const particleGeo = new THREE.BufferGeometry();
+  const pCount = 800;
+  const pArr = new Float32Array(pCount * 3);
+  for (let i = 0; i < pCount; i++) {
+    const r = 30 * Math.cbrt(Math.random());
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    pArr[i * 3 + 0] = r * Math.sin(phi) * Math.cos(theta);
+    pArr[i * 3 + 1] = (r * Math.cos(phi)) * 0.7;
+    pArr[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+  }
+  particleGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+  const particles = new THREE.Points(
+    particleGeo,
+    new THREE.PointsMaterial({ color: 0xa7efff, size: 0.24, transparent: true, opacity: 0.45, depthWrite: false })
+  );
+  scene.add(particles);
+
+  scene.add(new THREE.AmbientLight(0x94caff, 0.7));
+  const hemi = new THREE.HemisphereLight(0xb7e8ff, 0x102041, 0.85); scene.add(hemi);
+  const dir1 = new THREE.DirectionalLight(0x9fd7ff, 0.65); dir1.position.set(20, 18, 16); scene.add(dir1);
+  const dir2 = new THREE.DirectionalLight(0xe8b6ff, 0.55); dir2.position.set(-16, 14, -10); scene.add(dir2);
+  const point1 = new THREE.PointLight(0x6ce8ff, 1.0, 120); point1.position.set(0, 8, 8); scene.add(point1);
+  const point2 = new THREE.PointLight(0xc78eff, 0.8, 80); point2.position.set(-10, 6, -12); scene.add(point2);
+
+  function registerClickable(target, name, info) {
+    target.userData.clickable = true;
+    target.userData.name = name;
+    target.userData.info = info;
+    clickable.push(target);
+  }
+
+  function addLabel(parent, text, pos, color) {
+    const label = makeLabelSprite(text, color);
+    label.position.copy(pos);
+    parent.add(label);
+    return label;
+  }
+
+  function createNucleus() {
+    const g = new THREE.Group();
+    g.position.set(0, 1.8, 0);
+    const outer = new THREE.Mesh(
+      new THREE.SphereGeometry(7.2, 40, 40),
+      new THREE.MeshPhysicalMaterial({ map: nucleusTexture, color: 0xd4aaff, transparent: true, opacity: 0.32, roughness: 0.2, transmission: 0.04, side: THREE.DoubleSide })
+    );
+    g.add(outer);
+    registerClickable(outer, 'Nucleus', 'ศูนย์ควบคุมของเซลล์ เก็บสารพันธุกรรมและควบคุมการแสดงออกของยีน');
+    const inner = new THREE.Mesh(
+      new THREE.SphereGeometry(6.55, 40, 40),
+      new THREE.MeshPhysicalMaterial({ color: 0x8a63f2, transparent: true, opacity: 0.16, roughness: 0.2, side: THREE.DoubleSide })
+    );
+    g.add(inner);
+    const poreMat = new THREE.MeshStandardMaterial({ color: 0xeff1ff, emissive: 0x6655aa, emissiveIntensity: 0.4 });
+    for (let i = 0; i < 26; i++) {
+      const pore = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.07, 8, 18), poreMat);
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const radius = 7.22;
+      const x = radius * Math.sin(phi) * Math.cos(theta);
+      const y = radius * Math.cos(phi);
+      const z = radius * Math.sin(phi) * Math.sin(theta);
+      pore.position.set(x, y, z);
+      pore.lookAt(0, 0, 0);
+      g.add(pore);
+      registerClickable(pore, 'Nuclear Pore', 'รูที่เยื่อหุ้มนิวเคลียส ใช้ควบคุมการผ่านเข้าออกของ RNA โปรตีน และโมเลกุลสำคัญ');
+    }
+    const nucleolus = new THREE.Mesh(
+      new THREE.SphereGeometry(1.65, 24, 24),
+      new THREE.MeshStandardMaterial({ map: roughPinkTex, color: 0xff7fa5, emissive: 0x842a52, emissiveIntensity: 0.25 })
+    );
+    nucleolus.position.set(1.2, 0.6, -0.9);
+    g.add(nucleolus);
+    registerClickable(nucleolus, 'Nucleolus', 'บริเวณสร้าง rRNA และประกอบหน่วยย่อยของไรโบโซม');
+    const chromatinMat = new THREE.MeshStandardMaterial({ color: 0x66d0ff, emissive: 0x1f4e80, emissiveIntensity: 0.3 });
+    for (let i = 0; i < 9; i++) {
+      const pts = [];
+      for (let j = 0; j < 7; j++) pts.push(new THREE.Vector3((Math.random() - 0.5) * 7.5, (Math.random() - 0.5) * 7.5, (Math.random() - 0.5) * 7.5));
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.08, 10, false), chromatinMat);
+      g.add(tube);
+      registerClickable(tube, 'Chromatin', 'โครมาตินคือ DNA ที่พันรอบ histone protein ทำหน้าที่จัดเก็บและจัดระเบียบข้อมูลพันธุกรรม');
+    }
+    const helixGroup = new THREE.Group();
+    const lineMatA = new THREE.MeshStandardMaterial({ color: 0xfff1a1, emissive: 0x896d00, emissiveIntensity: 0.2 });
+    const lineMatB = new THREE.MeshStandardMaterial({ color: 0xa4fffc, emissive: 0x0a6073, emissiveIntensity: 0.2 });
+    for (let i = 0; i < 48; i++) {
+      const t = i * 0.28;
+      const x1 = Math.cos(t) * 1.2 - 2.3;
+      const y1 = i * 0.08 - 1.7;
+      const z1 = Math.sin(t) * 1.2 + 1.3;
+      const x2 = Math.cos(t + Math.PI) * 1.2 - 2.3;
+      const y2 = y1;
+      const z2 = Math.sin(t + Math.PI) * 1.2 + 1.3;
+      const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), lineMatA); s1.position.set(x1, y1, z1); helixGroup.add(s1);
+      const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), lineMatB); s2.position.set(x2, y2, z2); helixGroup.add(s2);
+      if (i % 3 === 0) {
+        const p1 = new THREE.Vector3(x1, y1, z1), p2 = new THREE.Vector3(x2, y2, z2);
+        const connector = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, p1.distanceTo(p2), 6), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        connector.position.copy(p1.clone().add(p2).multiplyScalar(0.5));
+        connector.lookAt(p2);
+        connector.rotateX(Math.PI / 2);
+        helixGroup.add(connector);
+      }
+      if (i % 6 === 0) {
+        const histone = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 10), new THREE.MeshStandardMaterial({ color: 0xff7dd3, emissive: 0x7f1f60, emissiveIntensity: 0.15 }));
+        histone.position.set(x1 * 0.85, y1, z1 * 0.85);
+        helixGroup.add(histone);
+      }
+    }
+    g.add(helixGroup);
+    helixGroup.traverse(obj => { if (obj.isMesh) registerClickable(obj, 'DNA / Histone Protein', 'DNA เป็นสารพันธุกรรม ส่วน histone protein ช่วยพันและจัดระเบียบ DNA ให้เป็นโครมาติน'); });
+    addLabel(g, 'Nucleus', new THREE.Vector3(0, 9.4, 0), '#d9b4ff');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.35, speed: 0.45, baseY: g.position.y });
+    return g;
+  }
+
+  function createRibosomeCluster(position, count, radius, parentGroup) {
+    const riboMat = new THREE.MeshStandardMaterial({ color: 0xc9f7ff, emissive: 0x245870, emissiveIntensity: 0.25 });
+    const g = new THREE.Group();
+    for (let i = 0; i < count; i++) {
+      const r = 0.11 + Math.random() * 0.08;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 10), riboMat);
+      m.position.set((Math.random() - 0.5) * radius * 1.8, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * radius * 1.8);
+      g.add(m);
+      registerClickable(m, 'Ribosome', 'ไรโบโซมทำหน้าที่สังเคราะห์โปรตีน โดยแปลรหัสจาก mRNA');
+    }
+    g.position.copy(position);
+    if (parentGroup) parentGroup.add(g); else scene.add(g);
+    addLabel(g, 'Ribosome', new THREE.Vector3(0, 2.6, 0), '#b2f3ff');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.25, speed: 0.55, baseY: g.position.y });
+    return g;
+  }
+
+  function createRER() {
+    const g = new THREE.Group();
+    g.position.set(-12, 2.5, -6);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x73d7ff, map: roughBlueTex, emissive: 0x1a5e8a, emissiveIntensity: 0.2, transparent: true, opacity: 0.95 });
+    for (let i = 0; i < 6; i++) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-2.2, -1.6 + i * 0.7, -0.7),
+        new THREE.Vector3(-0.8, -1.3 + i * 0.7, 1.1),
+        new THREE.Vector3(1.1, -1.7 + i * 0.7, -0.9),
+        new THREE.Vector3(2.4, -1.4 + i * 0.7, 0.8)
+      ]);
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.28, 12, false), mat);
+      g.add(mesh);
+      registerClickable(mesh, 'Rough Endoplasmic Reticulum (RER)', 'RER เป็นระบบถุงและท่อที่มีไรโบโซมเกาะ ทำหน้าที่สร้างและเริ่มปรับแต่งโปรตีน');
+    }
+    for (let i = 0; i < 75; i++) {
+      const rib = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshStandardMaterial({ color: 0xecfdff, emissive: 0x2f697a, emissiveIntensity: 0.2 }));
+      rib.position.set((Math.random() - 0.5) * 5.1, (Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 2.4);
+      g.add(rib);
+      registerClickable(rib, 'Ribosome on RER', 'ไรโบโซมบน RER สร้างโปรตีนที่จะถูกส่งออกจากเซลล์หรือไปใช้งานในออร์แกเนลล์อื่น');
+    }
+    addLabel(g, 'RER', new THREE.Vector3(0, 4.3, 0), '#8fe9ff');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.28, speed: 0.4, baseY: g.position.y });
+    return g;
+  }
+
+  function createSER() {
+    const g = new THREE.Group();
+    g.position.set(12, 1.8, -5);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x6ef0bf, map: roughGreenTex, emissive: 0x1c734f, emissiveIntensity: 0.2 });
+    for (let i = 0; i < 8; i++) {
+      const pts = [];
+      for (let j = 0; j < 5; j++) pts.push(new THREE.Vector3(-2 + j * 1.2, -1.5 + i * 0.35 + Math.sin(j + i) * 0.3, Math.sin(j * 1.8 + i) * 1.1));
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.2, 10, false), mat);
+      g.add(tube);
+      registerClickable(tube, 'Smooth Endoplasmic Reticulum (SER)', 'SER ช่วยสังเคราะห์ลิพิด กำจัดสารพิษ และเกี่ยวข้องกับการเก็บแคลเซียม');
+    }
+    addLabel(g, 'SER', new THREE.Vector3(0, 4.4, 0), '#9df2ce');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.24, speed: 0.36, baseY: g.position.y });
+    return g;
+  }
+
+  function createGolgi() {
+    const g = new THREE.Group();
+    g.position.set(16, -2.2, 8);
+    const mat = new THREE.MeshStandardMaterial({ map: golgiTexture, color: 0xffc5d6, emissive: 0x6b3557, emissiveIntensity: 0.16 });
+    for (let i = 0; i < 6; i++) {
+      const torus = new THREE.Mesh(new THREE.TorusGeometry(2.7 - i * 0.12, 0.22, 10, 36, Math.PI * 1.2), mat);
+      torus.rotation.set(Math.PI / 2.3, 0, i * 0.08);
+      torus.position.set(0, i * 0.42, i * 0.16);
+      torus.scale.set(1.05, 0.7, 1.0);
+      g.add(torus);
+      registerClickable(torus, 'Golgi Body', 'กอลจิบอดีทำหน้าที่ดัดแปลง คัดแยก และบรรจุโปรตีนหรือสารต่าง ๆ ก่อนส่งต่อ');
+    }
+    for (let i = 0; i < 8; i++) {
+      const ves = new THREE.Mesh(new THREE.SphereGeometry(0.22 + Math.random() * 0.12, 10, 10), new THREE.MeshStandardMaterial({ color: 0xfff0a0, emissive: 0x705e12, emissiveIntensity: 0.2 }));
+      ves.position.set(1.8 + Math.random() * 1.2, Math.random() * 2.3, (Math.random() - 0.5) * 2.2);
+      g.add(ves);
+      registerClickable(ves, 'Transport Vesicle', 'เวสิเคิลลำเลียงใช้บรรจุและขนส่งสารระหว่างออร์แกเนลล์หรือไปยังเยื่อหุ้มเซลล์');
+    }
+    addLabel(g, 'Golgi Body', new THREE.Vector3(0, 4.6, 0), '#ffd0df');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.22, speed: 0.46, baseY: g.position.y });
+    return g;
+  }
+
+  function createLysosome(pos) {
+    const g = new THREE.Group(); g.position.copy(pos);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 18), new THREE.MeshStandardMaterial({ color: 0xff8b7f, map: roughPinkTex, emissive: 0x7c3128, emissiveIntensity: 0.22 }));
+    g.add(body); registerClickable(body, 'Lysosome', 'ไลโซโซมมีเอนไซม์ย่อยสลาย ใช้ย่อยสาร ออร์แกเนลล์ที่เสื่อม และสิ่งแปลกปลอม');
+    addLabel(g, 'Lysosome', new THREE.Vector3(0, 2.2, 0), '#ffb5b5');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.36, speed: 0.52, baseY: g.position.y });
+    return g;
+  }
+
+  function createPeroxisome(pos) {
+    const g = new THREE.Group(); g.position.copy(pos);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1.0, 18, 18), new THREE.MeshStandardMaterial({ color: 0xa9ffb9, map: roughGreenTex, emissive: 0x24794a, emissiveIntensity: 0.22 }));
+    g.add(body); registerClickable(body, 'Peroxisome', 'เพอรอกซิโซมช่วยสลายกรดไขมันและกำจัดสารพิษ เช่น ไฮโดรเจนเปอร์ออกไซด์');
+    addLabel(g, 'Peroxisome', new THREE.Vector3(0, 2.0, 0), '#bfffd0');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.34, speed: 0.5, baseY: g.position.y });
+    return g;
+  }
+
+  function createMito(pos, rotY) {
+    const g = new THREE.Group(); g.position.copy(pos); g.rotation.y = rotY || 0;
+    const outer = new THREE.Mesh(new THREE.SphereGeometry(1.7, 28, 18), new THREE.MeshStandardMaterial({ map: mitoTexture, color: 0xffa35c, emissive: 0x804014, emissiveIntensity: 0.2 }));
+    outer.scale.set(1.55, 0.82, 0.95);
+    g.add(outer); registerClickable(outer, 'Mitochondria', 'ไมโทคอนเดรียเป็นแหล่งสร้างพลังงาน ATP ให้เซลล์ผ่านกระบวนการหายใจระดับเซลล์');
+    for (let i = 0; i < 4; i++) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.6, -0.2 + i * 0.12, -0.2),
+        new THREE.Vector3(-0.6, 0.4 - i * 0.08, 0.3),
+        new THREE.Vector3(0.4, -0.35 + i * 0.14, -0.25),
+        new THREE.Vector3(1.5, 0.25 - i * 0.1, 0.15)
+      ]);
+      const crista = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.05, 8, false), new THREE.MeshStandardMaterial({ color: 0x6d2d0e, emissive: 0x6d2d0e, emissiveIntensity: 0.1 }));
+      crista.scale.set(0.95, 0.8, 0.65);
+      g.add(crista);
+      registerClickable(crista, 'Cristae in Mitochondria', 'รอยพับของเยื่อหุ้มชั้นในเพิ่มพื้นที่สำหรับกระบวนการสร้าง ATP');
+    }
+    addLabel(g, 'Mitochondria', new THREE.Vector3(0, 2.6, 0), '#ffcf9a');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.28, speed: 0.44, baseY: g.position.y });
+    return g;
+  }
+
+  function createFilament(name, info, color, radius, positions, labelPos) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.22 });
+    positions.forEach((pts) => {
+      const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, radius, 10, false), mat);
+      g.add(mesh);
+      registerClickable(mesh, name, info);
+    });
+    addLabel(g, name, labelPos, '#' + new THREE.Color(color).getHexString());
+    return g;
+  }
+
+  function createCentrosome() {
+    const g = new THREE.Group(); g.position.set(-4.5, -4.2, 7.5);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffd36f, emissive: 0x7a5a0d, emissiveIntensity: 0.22 });
+    const c1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2.2, 12), mat);
+    const c2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2.2, 12), mat);
+    c1.rotation.z = Math.PI / 2; c2.rotation.x = Math.PI / 2;
+    g.add(c1); g.add(c2);
+    registerClickable(c1, 'Centrosome', 'เซนโตรโซมเป็นศูนย์จัดระเบียบไมโครทิวบูล มีบทบาทสำคัญในการแบ่งเซลล์');
+    registerClickable(c2, 'Centrosome', 'เซนโตรโซมเป็นศูนย์จัดระเบียบไมโครทิวบูล มีบทบาทสำคัญในการแบ่งเซลล์');
+    for (let i = 0; i < 10; i++) {
+      const ang = i / 10 * Math.PI * 2;
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(Math.cos(ang) * 1.8, (Math.random() - 0.5) * 0.5, Math.sin(ang) * 1.8),
+        new THREE.Vector3(Math.cos(ang) * 3.0, (Math.random() - 0.5) * 1.2, Math.sin(ang) * 3.0)
+      ]);
+      const spoke = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.04, 6, false), new THREE.MeshStandardMaterial({ color: 0x89c8ff, emissive: 0x2c5c91, emissiveIntensity: 0.2 }));
+      g.add(spoke); registerClickable(spoke, 'Microtubule from Centrosome', 'ไมโครทิวบูลเป็นส่วนหนึ่งของโครงร่างเซลล์ ช่วยค้ำจุนเซลล์และลำเลียงภายใน');
+    }
+    addLabel(g, 'Centrosome', new THREE.Vector3(0, 2.2, 0), '#ffe1a1');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.2, speed: 0.45, baseY: g.position.y });
+    return g;
+  }
+
+  function createTransportVesicles() {
+    const g = new THREE.Group(); g.position.set(-14, -2, 10);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffef99, emissive: 0x6d6110, emissiveIntensity: 0.18 });
+    for (let i = 0; i < 10; i++) {
+      const ves = new THREE.Mesh(new THREE.SphereGeometry(0.28 + Math.random() * 0.16, 12, 12), mat);
+      ves.position.set((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 4);
+      g.add(ves);
+      registerClickable(ves, 'Transport Vesicle', 'เวสิเคิลลำเลียงใช้บรรจุและขนส่งโปรตีน ไขมัน หรือสารต่าง ๆ ภายในเซลล์');
+    }
+    addLabel(g, 'Transport Vesicle', new THREE.Vector3(0, 2.6, 0), '#fff0a8');
+    animatedGroups.push({ group: g, phase: Math.random() * 10, amp: 0.5, speed: 0.65, baseY: g.position.y });
+    return g;
+  }
+
+  function createUploadPanel() {
+    const g = new THREE.Group(); g.position.set(-21, 0, 15); g.rotation.y = Math.PI / 4;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(8.6, 5.3, 0.22), new THREE.MeshStandardMaterial({ color: 0x4c7fc0, emissive: 0x17325e, emissiveIntensity: 0.12 }));
+    frame.position.set(0, 2.7, 0); g.add(frame);
+    const panelMat = new THREE.MeshStandardMaterial({ map: panelTexture, roughness: 0.7, metalness: 0.0 });
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 4.7), panelMat); panel.position.set(0, 2.7, 0.12); g.add(panel);
+    const post1 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 3.2, 12), new THREE.MeshStandardMaterial({ color: 0x6797d4 }));
+    const post2 = post1.clone(); post1.position.set(-3.5, 1.1, -0.05); post2.position.set(3.5, 1.1, -0.05); g.add(post1, post2);
+    registerClickable(panel, 'Upload Image Panel', 'แผงนี้ใช้แสดงรูปภาพที่ผู้ใช้อัปโหลดจากเครื่องของตน');
+    addLabel(g, 'Image Panel', new THREE.Vector3(0, 5.7, 0), '#c7e7ff');
+    document.getElementById('imageUpload').addEventListener('change', function (e) {
+      const file = e.target.files[0]; if (!file) return;
+      const img = new Image();
+      img.onload = function () {
+        const c = makeCanvas(1024, 640); const ctx = c.getContext('2d');
+        const bg = ctx.createLinearGradient(0, 0, c.width, c.height);
+        bg.addColorStop(0, '#10345f'); bg.addColorStop(1, '#1d5d95');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
+        const scale = Math.min(c.width / img.width, c.height / img.height);
+        const w = img.width * scale, h = img.height * scale;
+        const x = (c.width - w) / 2, y = (c.height - h) / 2;
+        ctx.drawImage(img, x, y, w, h);
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 14; ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+        const newTex = new THREE.CanvasTexture(c); newTex.encoding = THREE.sRGBEncoding;
+        panel.material.map = newTex; panel.material.needsUpdate = true;
+      };
+      img.src = URL.createObjectURL(file);
+    });
+    return g;
+  }
+
+  scene.add(createNucleus());
+  scene.add(createRER());
+  scene.add(createSER());
+  scene.add(createGolgi());
+  scene.add(createLysosome(new THREE.Vector3(-18, -1.4, -10)));
+  scene.add(createLysosome(new THREE.Vector3(10, -3.0, 14)));
+  scene.add(createPeroxisome(new THREE.Vector3(18, 2.5, -14)));
+  scene.add(createPeroxisome(new THREE.Vector3(-8, 4.0, 14)));
+  scene.add(createMito(new THREE.Vector3(-16, 3.5, 5), 0.4));
+  scene.add(createMito(new THREE.Vector3(6, -1.2, 16), -0.8));
+  scene.add(createMito(new THREE.Vector3(18, 4.0, 0), 0.9));
+  scene.add(createRibosomeCluster(new THREE.Vector3(2, -2.5, -15), 24, 2.5));
+  scene.add(createTransportVesicles());
+  scene.add(createCentrosome());
+  scene.add(createUploadPanel());
+  scene.add(createFilament('Actin Filament', 'แอกทินเป็นเส้นใยขนาดเล็ก ช่วยในการเคลื่อนไหว การหดตัว และคงรูปร่างของเซลล์', 0x86ffd4, 0.05, [[[-24,-6,10],[-16,-4,8],[-10,-3,4],[-2,-4,2]],[[-20,4,16],[-12,3,12],[-5,2,9],[3,1,5]]], new THREE.Vector3(-11, 6.5, 8)));
+  scene.add(createFilament('Intermediate Filament', 'อินเทอร์มีเดียตฟิลาเมนต์ช่วยเพิ่มความแข็งแรงทนทานและยึดโครงสร้างภายในเซลล์', 0xffa8c3, 0.08, [[[-10,-8,-12],[-6,-3,-8],[-2,0,-5],[6,1,-3],[14,2,-1]],[[-18,2,-18],[-11,1,-11],[-5,-1,-7],[1,-1,-1]]], new THREE.Vector3(-2, 4.5, -5)));
+  scene.add(createFilament('Microtubule', 'ไมโครทิวบูลเป็นเส้นใยกลวง ช่วยลำเลียงภายในเซลล์ ค้ำจุนโครงสร้าง และเกี่ยวข้องกับการแบ่งเซลล์', 0x92c7ff, 0.11, [[[-5,-4,8],[0,-1,4],[4,2,0],[10,4,-6],[16,4,-12]],[[-2,-5,6],[4,-5,8],[10,-3,12],[16,-1,18]]], new THREE.Vector3(9, 6.2, 4)));
+
+  const startBtn = document.getElementById('startBtn');
+  let isLocked = false;
+  let walkingEnabled = false;
+  let yaw = 0;
+  let pitch = 0;
+  const keys = {};
+  const moveSpeed = 10.0;
+
+  function enableWalking() {
+    walkingEnabled = true;
+    startBtn.textContent = 'Walking Mode Active';
+    renderer.domElement.focus();
+  }
+
+  startBtn.addEventListener('click', () => {
+    enableWalking();
+    if (renderer.domElement.requestPointerLock) {
+      renderer.domElement.requestPointerLock();
+    }
+  });
+
+  renderer.domElement.addEventListener('click', () => {
+    enableWalking();
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    isLocked = document.pointerLockElement === renderer.domElement;
+    startBtn.textContent = (isLocked || walkingEnabled) ? 'Walking Mode Active' : 'Start Walking';
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isLocked) return;
+    yaw -= e.movementX * 0.0021;
+    pitch -= e.movementY * 0.0019;
+    const limit = Math.PI / 2 - 0.05;
+    pitch = Math.max(-limit, Math.min(limit, pitch));
+  });
+
+  renderer.domElement.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    walkingEnabled = true;
+    const lookDir = new THREE.Vector3();
+    camera.getWorldDirection(lookDir);
+    const zoomStep = Math.max(-4, Math.min(4, e.deltaY * -0.012));
+    camera.position.addScaledVector(lookDir, zoomStep);
+  }, { passive: false });
+  document.addEventListener('keydown', (e) => keys[e.code] = true);
+  document.addEventListener('keyup', (e) => keys[e.code] = false);
+
+  function updateMovement(dt) {
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+
+    if (!walkingEnabled && !isLocked) return;
+
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+
+    const right = new THREE.Vector3();
+    right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+    const dir = new THREE.Vector3();
+    if (keys['KeyW'] || keys['ArrowUp']) dir.add(forward);
+    if (keys['KeyS'] || keys['ArrowDown']) dir.sub(forward);
+    if (keys['KeyA'] || keys['ArrowLeft']) dir.sub(right);
+    if (keys['KeyD'] || keys['ArrowRight']) dir.add(right);
+
+    if (dir.lengthSq() > 0) dir.normalize();
+
+    const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? moveSpeed * 1.7 : moveSpeed;
+    camera.position.addScaledVector(dir, dt * speed);
+
+    if (keys['KeyE'] || keys['PageUp']) camera.position.y += dt * speed * 0.75;
+    if (keys['KeyQ'] || keys['PageDown']) camera.position.y -= dt * speed * 0.75;
+
+    const radial = Math.sqrt(camera.position.x * camera.position.x + camera.position.z * camera.position.z);
+    const maxRad = 31;
+    if (radial > maxRad) {
+      const ratio = maxRad / radial;
+      camera.position.x *= ratio;
+      camera.position.z *= ratio;
+    }
+    camera.position.y = Math.max(-7.5, Math.min(10.5, camera.position.y));
+  }
+
+  window.addEventListener('click', function () {
+    if (!isLocked) return;
+    raycaster.setFromCamera(mouse, camera);
+    const intersects = raycaster.intersectObjects(clickable, false);
+    if (intersects.length > 0) {
+      const obj = intersects[0].object;
+      if (obj.userData && obj.userData.clickable) showInfo(obj.userData.name || 'Organelle', obj.userData.info || '');
+    }
+  });
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+    const dt = Math.min(clock.getDelta(), 0.05);
+    updateMovement(dt);
+    particles.rotation.y += 0.0009;
+    particles.rotation.x += 0.0003;
+    animatedGroups.forEach((item, idx) => {
+      item.group.position.y = item.baseY + Math.sin(t * item.speed + item.phase) * item.amp;
+      item.group.rotation.y += 0.001 + idx * 0.00005;
+    });
+    labelSprites.forEach(sprite => sprite.quaternion.copy(camera.quaternion));
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+</script>
+</body>
+</html>
